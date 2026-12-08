@@ -67,10 +67,17 @@ class TaskQueue:
         now = time.time()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """UPDATE tasks SET status='failed', locked_until=NULL,
+                   last_error=COALESCE(last_error, 'worker lease expired'), updated_at=?
+                   WHERE status='running' AND locked_until < ? AND attempts >= max_attempts""",
+                (now, now),
+            )
             row = connection.execute(
                 """SELECT * FROM tasks
-                WHERE (status = 'queued' AND run_at <= ?)
-                   OR (status = 'running' AND locked_until < ?)
+                WHERE ((status = 'queued' AND run_at <= ?)
+                    OR (status = 'running' AND locked_until < ?))
+                  AND attempts < max_attempts
                 ORDER BY created_at LIMIT 1""",
                 (now, now),
             ).fetchone()
